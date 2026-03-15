@@ -15,9 +15,12 @@ const app  = express();
 const PORT = process.env.PORT || 4000;
 
 // ── Supabase client ──────────────────────────────────
+console.log('SUPABASE_URL:', process.env.SUPABASE_URL ? process.env.SUPABASE_URL.slice(0,30)+'...' : 'MISSING');
+console.log('SERVICE_KEY set:', !!process.env.SUPABASE_SERVICE_KEY);
+console.log('GROQ_KEY set:', !!process.env.GROQ_API_KEY);
 const supabase = createClient(
   process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_KEY   // service key (never expose on frontend)
+  process.env.SUPABASE_SERVICE_KEY
 );
 
 // ── Razorpay client ──────────────────────────────────
@@ -79,8 +82,9 @@ app.post('/api/auth/register', async (req, res) => {
     return res.status(400).json({ error: 'Password must be at least 6 characters' });
 
   // Check duplicate
-  const { data: existing } = await supabase
+  const { data: existing, error: checkErr } = await supabase
     .from('users').select('id').eq('email', email).single();
+  console.log('CHECK EXISTING:', JSON.stringify({ existing, checkErr }));
   if (existing) return res.status(409).json({ error: 'Email already registered' });
 
   const hash = await bcrypt.hash(password, 10);
@@ -90,7 +94,16 @@ app.post('/api/auth/register', async (req, res) => {
     free_uses_reset_at: new Date().toISOString()
   }).select().single();
 
-  if (error) return res.status(500).json({ error: 'Could not create account' });
+  console.log('INSERT RESULT:', JSON.stringify({ user: !!user, error }));
+  if (error) {
+    console.error('REGISTER ERROR:', JSON.stringify(error));
+    return res.status(500).json({
+      error: error.message || 'Could not create account',
+      code: error.code,
+      details: error.details,
+      hint: error.hint
+    });
+  }
 
   const token = signToken({ id: user.id, email: user.email, plan: user.plan });
   res.json({ token, user: safeUser(user) });
